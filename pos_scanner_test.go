@@ -153,6 +153,23 @@ func TestPosScanner(t *testing.T) {
 				[]byte("baz"),
 			},
 		},
+		"ASCII base followed by a combining mark": {
+			"fo\u0301o\nbar",
+			[]Range{
+				{
+					Start: Pos{Byte: 0, Line: 1, Column: 1},
+					End:   Pos{Byte: 5, Line: 1, Column: 4},
+				},
+				{
+					Start: Pos{Byte: 6, Line: 2, Column: 1},
+					End:   Pos{Byte: 9, Line: 2, Column: 4},
+				},
+			},
+			[][]byte{
+				[]byte("fo\u0301o"),
+				[]byte("bar"),
+			},
+		},
 		"two lines with combiner and Windows newline": {
 			"foo \U0001f469\U0001f3ff bar\r\nbaz",
 			[]Range{
