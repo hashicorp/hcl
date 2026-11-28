@@ -5,7 +5,6 @@ package hcl
 
 import (
 	"bufio"
-	"bytes"
 
 	"github.com/hashicorp/hcl/v2/internal/unicodeutil"
 )
@@ -97,26 +96,18 @@ func (sc *RangeScanner) Scan() bool {
 	// on what the SplitFunc told us to do with advance.
 	adv := sc.b[sc.pos.Byte : sc.pos.Byte+advance]
 
-	// We now need to scan over our token to count the grapheme clusters
-	// so we can correctly advance Column, and count the newlines so we
-	// can correctly advance Line.
-	advR := bytes.NewReader(adv)
-	gsc := bufio.NewScanner(advR)
 	advanced := 0
-	gsc.Split(unicodeutil.ScanGraphemeClusters)
-	for gsc.Scan() {
-		gr := gsc.Bytes()
+	for len(adv) > 0 {
+		gr, rest := nextCluster(adv)
+		if len(gr) == 0 {
+			break
+		}
 		new.Byte += len(gr)
 		new.Column++
-
-		// We rely here on the fact that \r\n is considered a grapheme cluster
-		// and so we don't need to worry about miscounting additional lines
-		// on files with Windows-style line endings.
-		if len(gr) != 0 && (gr[0] == '\r' || gr[0] == '\n') {
+		if gr[0] == '\r' || gr[0] == '\n' {
 			new.Column = 1
 			new.Line++
 		}
-
 		if advanced < len(token) {
 			// If we've not yet found the end of our token then we'll
 			// also push our "end" marker along.
@@ -125,6 +116,7 @@ func (sc *RangeScanner) Scan() bool {
 			end = new
 		}
 		advanced += len(gr)
+		adv = rest
 	}
 
 	sc.cur = Range{
@@ -152,4 +144,22 @@ func (sc *RangeScanner) Bytes() []byte {
 // resulted in an error, and obtain that error if so.
 func (sc *RangeScanner) Err() error {
 	return sc.err
+}
+
+func nextCluster(adv []byte) (gr, rest []byte) {
+	if adv[0] < 0x80 && (len(adv) == 1 || adv[1] < 0x80) {
+		n := 1
+		if adv[0] == '\r' && len(adv) > 1 && adv[1] == '\n' {
+			n = 2
+		}
+		return adv[:n], adv[n:]
+	}
+	advance, seq, err := unicodeutil.ScanGraphemeClusters(adv, true)
+	if err != nil || advance <= 0 || advance > len(adv) {
+		return nil, adv
+	}
+	if len(seq) == 0 {
+		seq = adv[:advance]
+	}
+	return seq, adv[advance:]
 }
