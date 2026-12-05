@@ -968,28 +968,24 @@ func (p *parser) parseExpressionTerm() (Expression, hcl.Diagnostics) {
 		p.PushIncludeNewlines(false)
 
 		expr, diags := p.ParseExpression()
+		var end Token
 		if diags.HasErrors() {
-			// attempt to place the peeker after our closing paren
-			// before we return, so that the next parser has some
-			// chance of finding a valid expression.
-			p.recover(TokenCParen)
-			p.PopIncludeNewlines()
-			return expr, diags
+			// Use the recovered closing parenthesis or EOF to retain the
+			// grouping's range even when its inner expression is invalid.
+			end = p.recover(TokenCParen)
+		} else {
+			end = p.Read()
+			if end.Type != TokenCParen {
+				diags = append(diags, &hcl.Diagnostic{
+					Severity: hcl.DiagError,
+					Summary:  "Unbalanced parentheses",
+					Detail:   "Expected a closing parenthesis to terminate the expression.",
+					Subject:  &end.Range,
+					Context:  hcl.RangeBetween(oParen.Range, end.Range).Ptr(),
+				})
+				p.setRecovery()
+			}
 		}
-
-		close := p.Peek()
-		if close.Type != TokenCParen {
-			diags = append(diags, &hcl.Diagnostic{
-				Severity: hcl.DiagError,
-				Summary:  "Unbalanced parentheses",
-				Detail:   "Expected a closing parenthesis to terminate the expression.",
-				Subject:  &close.Range,
-				Context:  hcl.RangeBetween(start.Range, close.Range).Ptr(),
-			})
-			p.setRecovery()
-		}
-
-		cParen := p.Read() // eat closing paren
 		p.PopIncludeNewlines()
 
 		// Our parser's already taken care of the precedence effect of the
@@ -999,7 +995,7 @@ func (p *parser) parseExpressionTerm() (Expression, hcl.Diagnostics) {
 		// open and closing parentheses.
 		expr = &ParenthesesExpr{
 			Expression: expr,
-			SrcRange:   hcl.RangeBetween(oParen.Range, cParen.Range),
+			SrcRange:   hcl.RangeBetween(oParen.Range, end.Range),
 		}
 
 		return expr, diags

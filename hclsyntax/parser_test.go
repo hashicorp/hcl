@@ -4063,6 +4063,55 @@ another_block {
 	}
 }
 
+func TestParseConfig_incompleteGroupingParentheses(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		end     hcl.Pos
+		summary string
+	}{
+		{
+			name:    "missing expression at EOF",
+			input:   "attr = (\n",
+			end:     hcl.Pos{Line: 2, Column: 1, Byte: 9},
+			summary: "Missing expression",
+		},
+		{
+			name:    "invalid expression before closing parenthesis",
+			input:   "attr = (+)\n",
+			end:     hcl.Pos{Line: 1, Column: 11, Byte: 10},
+			summary: "Invalid expression",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			file, diags := ParseConfig([]byte(test.input), "test.hcl", hcl.InitialPos)
+			if len(diags) != 1 || diags[0].Severity != hcl.DiagError || diags[0].Summary != test.summary {
+				t.Fatalf("expected one %q error diagnostic, got %s", test.summary, diags)
+			}
+
+			attr := file.Body.(*Body).Attributes["attr"]
+			if attr == nil {
+				t.Fatal("missing attr attribute")
+			}
+			expr, ok := attr.Expr.(*ParenthesesExpr)
+			if !ok {
+				t.Fatalf("expected *ParenthesesExpr, got %T with range %s", attr.Expr, attr.Expr.Range())
+			}
+
+			want := hcl.Range{
+				Filename: "test.hcl",
+				Start:    hcl.Pos{Line: 1, Column: 8, Byte: 7},
+				End:      test.end,
+			}
+			if diff := cmp.Diff(want, expr.Range()); diff != "" {
+				t.Errorf("wrong expression range (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestParseConfigDiagnostics(t *testing.T) {
 	// This test function is a variant of TestParseConfig which tests for
 	// specific error messages for certain kinds of invalid input where we
