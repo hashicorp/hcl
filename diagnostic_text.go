@@ -124,7 +124,16 @@ func (w *diagnosticTextWriter) WriteDiagnostic(diag *Diagnostic) error {
 
 			for sc.Scan() {
 				lineRange := sc.Range()
-				if !lineRange.Overlaps(snipRange) {
+				// The line's range excludes its terminator, but a subject
+				// can point at the newline (e.g. a missing expression at
+				// the end of a line), so include it when selecting lines.
+				withNewline := lineRange
+				if rest := src[lineRange.End.Byte:]; bytes.HasPrefix(rest, []byte("\r\n")) {
+					withNewline.End.Byte += 2
+				} else if bytes.HasPrefix(rest, []byte("\n")) {
+					withNewline.End.Byte++
+				}
+				if !withNewline.Overlaps(snipRange) {
 					continue
 				}
 

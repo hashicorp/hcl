@@ -292,6 +292,34 @@ func TestPosOverlap(t *testing.T) {
 				End:   Pos{Byte: 4, Line: 1, Column: 5},
 			},
 		},
+		{
+			Range{ // ##
+				Start: Pos{Byte: 0, Line: 1, Column: 1},
+				End:   Pos{Byte: 2, Line: 1, Column: 3},
+			},
+			Range{ //   ##
+				Start: Pos{Byte: 2, Line: 1, Column: 3},
+				End:   Pos{Byte: 4, Line: 1, Column: 5},
+			},
+			Range{ // (no overlap)
+				Start: Pos{Byte: 0, Line: 1, Column: 1},
+				End:   Pos{Byte: 0, Line: 1, Column: 1},
+			},
+		},
+		{
+			Range{ //   ##
+				Start: Pos{Byte: 2, Line: 1, Column: 3},
+				End:   Pos{Byte: 4, Line: 1, Column: 5},
+			},
+			Range{ // ##
+				Start: Pos{Byte: 0, Line: 1, Column: 1},
+				End:   Pos{Byte: 2, Line: 1, Column: 3},
+			},
+			Range{ // (no overlap)
+				Start: Pos{Byte: 2, Line: 1, Column: 3},
+				End:   Pos{Byte: 2, Line: 1, Column: 3},
+			},
+		},
 	}
 
 	for _, test := range tests {
@@ -467,4 +495,12 @@ func visRangeOffsets(rng Range) string {
 		buf.WriteByte('#')
 	}
 	return buf.String()
+}
+
+func TestRangeOverlaps(t *testing.T) {
+	a := Range{Start: Pos{Byte: 0, Line: 1, Column: 1}, End: Pos{Byte: 2, Line: 1, Column: 3}}
+	b := Range{Start: Pos{Byte: 2, Line: 1, Column: 3}, End: Pos{Byte: 4, Line: 1, Column: 5}}
+	if a.Overlaps(b) || b.Overlaps(a) {
+		t.Errorf("adjacent ranges %s and %s share no characters, but Overlaps reported true", a, b)
+	}
 }

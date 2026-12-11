@@ -17,6 +17,24 @@ func TestDiagnosticTextWriter(t *testing.T) {
 		Want  string
 	}{
 		{
+			// Subject is the newline at the end of line 1, so the
+			// snippet must show line 1 only, not also line 2.
+			&Diagnostic{
+				Severity: DiagError,
+				Summary:  "Invalid expression",
+				Subject: &Range{
+					Start: Pos{Byte: 7, Column: 8, Line: 1},
+					End:   Pos{Byte: 8, Column: 1, Line: 2},
+				},
+			},
+			`Error: Invalid expression
+
+  on  line 1, in hardcoded-context:
+   1: foo = 1
+
+`,
+		},
+		{
 			&Diagnostic{
 				Severity: DiagError,
 				Summary:  "Splines not reticulated",

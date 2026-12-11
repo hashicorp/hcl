@@ -205,12 +205,10 @@ func (r Range) Overlaps(other Range) bool {
 	case r.Empty() || other.Empty():
 		// Empty ranges can never overlap
 		return false
-	case r.ContainsOffset(other.Start.Byte) || r.ContainsOffset(other.End.Byte):
-		return true
-	case other.ContainsOffset(r.Start.Byte) || other.ContainsOffset(r.End.Byte):
-		return true
 	default:
-		return false
+		// Ranges are half-open, so ranges that only touch at one end
+		// (e.g. 0-2 and 2-4) share no characters.
+		return r.Start.Byte < other.End.Byte && other.Start.Byte < r.End.Byte
 	}
 }
 
