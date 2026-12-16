@@ -95,7 +95,7 @@ their syntax is defined in terms of the `ID_Start` and `ID_Continue`
 character properties as follows:
 
 ```ebnf
-Identifier = ID_Start (ID_Continue | '-')*;
+Identifier = (ID_Start | '_') (ID_Continue | '-')*;
 ```
 
 The Unicode specification provides the normative requirements for identifier
@@ -103,8 +103,10 @@ parsing. Non-normatively, the spirit of this specification is that `ID_Start`
 consists of Unicode letter and certain unambiguous punctuation tokens, while
 `ID_Continue` augments that set with Unicode digits, combining marks, etc.
 
-The dash character `-` is additionally allowed in identifiers, even though
-that is not part of the unicode `ID_Continue` definition. This is to allow
+The underscore character `_` is additionally allowed at the start of an
+identifier, even though it is not part of the Unicode `ID_Start` definition.
+Likewise, the dash character `-` is additionally allowed in identifiers, even
+though that is not part of the Unicode `ID_Continue` definition. This is to allow
 attribute names and block type names to contain dashes, although underscores
 as word separators are considered the idiomatic usage.
 
