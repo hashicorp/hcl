@@ -11,6 +11,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hcldec"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/hashicorp/hcl/v2/hcltest"
 	"github.com/zclconf/go-cty-debug/ctydebug"
 	"github.com/zclconf/go-cty/cty"
@@ -850,4 +851,61 @@ func TestExpandInvalidIteratorError(t *testing.T) {
 		}
 	})
 
+}
+
+func TestExpandJustAttributesAfterPartialContent(t *testing.T) {
+	src := []byte("a = 1\nb = 2\nfoo {\n  c = 3\n}\ndynamic \"bar\" {\n  for_each = [1]\n  content {\n    d = bar.value\n  }\n}\n")
+	file, diags := hclsyntax.ParseConfig(src, "test.hcl", hcl.Pos{Line: 1, Column: 1})
+	if diags.HasErrors() {
+		t.Fatalf("parse diagnostics: %s", diags)
+	}
+
+	body := Expand(file.Body, &hcl.EvalContext{})
+	schema := &hcl.BodySchema{
+		Attributes: []hcl.AttributeSchema{{Name: "a"}},
+		Blocks: []hcl.BlockHeaderSchema{
+			{Type: "foo"},
+			{Type: "bar"},
+		},
+	}
+	content, remain, diags := body.PartialContent(schema)
+	if diags.HasErrors() {
+		t.Fatalf("PartialContent diagnostics: %s", diags)
+	}
+	if len(content.Attributes) != 1 || len(content.Blocks) != 2 {
+		t.Fatalf("PartialContent got %d attributes and %d blocks, want 1 and 2",
+			len(content.Attributes), len(content.Blocks))
+	}
+
+	// Everything except attribute "b" was consumed above, so the
+	// remaining body must report only "b" and must not complain about
+	// the already-consumed "foo" block or the expanded dynamic "bar"
+	// block. This mirrors hclsyntax.Body.JustAttributes respecting
+	// the items hidden by PartialContent.
+	attrs, diags := remain.JustAttributes()
+	if diags.HasErrors() {
+		t.Fatalf("JustAttributes diagnostics: %s", diags)
+	}
+	if len(attrs) != 1 {
+		t.Fatalf("JustAttributes got %d attributes, want 1: %v", len(attrs), attrs)
+	}
+	if _, ok := attrs["b"]; !ok {
+		t.Fatalf("JustAttributes attributes = %v, want only \"b\"", attrs)
+	}
+}
+
+func TestExpandJustAttributesUnconsumedDynamic(t *testing.T) {
+	src := []byte("a = 1\ndynamic \"bar\" {\n  for_each = [1]\n  content {\n    d = bar.value\n  }\n}\n")
+	file, diags := hclsyntax.ParseConfig(src, "test.hcl", hcl.Pos{Line: 1, Column: 1})
+	if diags.HasErrors() {
+		t.Fatalf("parse diagnostics: %s", diags)
+	}
+
+	attrs, diags := Expand(file.Body, &hcl.EvalContext{}).JustAttributes()
+	if !diags.HasErrors() {
+		t.Fatalf("JustAttributes got no diagnostics, want an error for the dynamic block")
+	}
+	if _, ok := attrs["a"]; !ok {
+		t.Fatalf("JustAttributes attributes = %v, want \"a\" to still be reported", attrs)
+	}
 }

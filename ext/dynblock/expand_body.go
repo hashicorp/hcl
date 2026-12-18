@@ -261,10 +261,55 @@ func (b *expandBody) expandChild(child hcl.Body, i *iteration, valueMarks cty.Va
 }
 
 func (b *expandBody) JustAttributes() (hcl.Attributes, hcl.Diagnostics) {
-	// blocks aren't allowed in JustAttributes mode and this body can
-	// only produce blocks, so we'll just pass straight through to our
-	// underlying body here.
-	return b.original.JustAttributes()
+	// We can't just delegate to the underlying body here: if this body
+	// is the remainder from an earlier PartialContent call, the
+	// attributes and blocks that call already consumed (including any
+	// "dynamic" blocks it expanded) must stay hidden, mirroring how
+	// the underlying body's own remainder behaves.
+	//
+	// Ask the underlying body for exactly the hidden items plus the
+	// "dynamic" blocks, then call JustAttributes on what remains. That
+	// remainder hides the consumed attributes and block types, so it
+	// reports only the attributes that are still available and only
+	// complains about blocks that were not already consumed.
+	schema := &hcl.BodySchema{
+		Blocks: []hcl.BlockHeaderSchema{dynamicBlockHeaderSchema},
+	}
+	for name := range b.hiddenAttrs {
+		schema.Attributes = append(schema.Attributes, hcl.AttributeSchema{Name: name})
+	}
+	for _, blockS := range b.hiddenBlocks {
+		schema.Blocks = append(schema.Blocks, blockS)
+	}
+
+	content, remain, _ := b.original.PartialContent(schema)
+	attrs, diags := remain.JustAttributes()
+
+	// The remainder above also hides "dynamic" blocks, but a dynamic
+	// block whose type was not consumed by an earlier PartialContent
+	// call is still a block in this body, so it must be reported just
+	// like any other unconsumed block.
+	if !diags.HasErrors() {
+		for _, block := range content.Blocks {
+			if block.Type != "dynamic" {
+				continue
+			}
+			if len(block.Labels) == 1 {
+				if _, hidden := b.hiddenBlocks[block.Labels[0]]; hidden {
+					continue
+				}
+			}
+			diags = append(diags, &hcl.Diagnostic{
+				Severity: hcl.DiagError,
+				Summary:  "Unexpected \"dynamic\" block",
+				Detail:   "Blocks are not allowed here.",
+				Subject:  &block.TypeRange,
+			})
+			break
+		}
+	}
+
+	return b.prepareAttributes(attrs), diags
 }
 
 func (b *expandBody) MissingItemRange() hcl.Range {
