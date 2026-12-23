@@ -4,6 +4,8 @@
 package hclwrite
 
 import (
+	"strings"
+
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
 )
@@ -154,24 +156,36 @@ func (bl *blockLabels) Current() []string {
 
 		case *quoted:
 			tokens := labelObj.tokens
-			if len(tokens) == 3 &&
-				tokens[0].Type == hclsyntax.TokenOQuote &&
-				tokens[1].Type == hclsyntax.TokenQuotedLit &&
-				tokens[2].Type == hclsyntax.TokenCQuote {
-				// Note that TokenQuotedLit may contain escape sequences.
-				labelString, diags := hclsyntax.ParseStringLiteralToken(tokens[1].asHCLSyntax())
+			if len(tokens) < 2 ||
+				tokens[0].Type != hclsyntax.TokenOQuote ||
+				tokens[len(tokens)-1].Type != hclsyntax.TokenCQuote {
+				continue
+			}
 
-				// If parsing the string literal returns error diagnostics
-				// then we can just assume the label doesn't match, because it's invalid in some way.
-				if !diags.HasErrors() {
-					labelNames = append(labelNames, labelString)
+			// The scanner can split a single quoted label into several
+			// TokenQuotedLit tokens, such as when it contains "%" or "$", so we
+			// concatenate them in the same way as hclsyntax does. There are no
+			// literal tokens at all for a valid but unusual blank label.
+			var labelString strings.Builder
+			valid := true
+			for _, token := range tokens[1 : len(tokens)-1] {
+				if token.Type != hclsyntax.TokenQuotedLit {
+					valid = false
+					break
 				}
-			} else if len(tokens) == 2 &&
-				tokens[0].Type == hclsyntax.TokenOQuote &&
-				tokens[1].Type == hclsyntax.TokenCQuote {
-				// An open quote followed immediately by a closing quote is a
-				// valid but unusual blank string label.
-				labelNames = append(labelNames, "")
+				// Note that TokenQuotedLit may contain escape sequences.
+				part, diags := hclsyntax.ParseStringLiteralToken(token.asHCLSyntax())
+				if diags.HasErrors() {
+					valid = false
+					break
+				}
+				labelString.WriteString(part)
+			}
+
+			// If any part isn't a valid string literal then we can just assume
+			// the label doesn't match, because it's invalid in some way.
+			if valid {
+				labelNames = append(labelNames, labelString.String())
 			}
 
 		default:
