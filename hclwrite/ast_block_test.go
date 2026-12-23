@@ -138,6 +138,46 @@ blank "" {
 	}
 }
 
+func TestBlockLabels_multipleTokens(t *testing.T) {
+	// The scanner splits these labels into more than one TokenQuotedLit.
+	tests := map[string]string{
+		`a%b`:          `a%b`,
+		`a$b`:          `a$b`,
+		`%[1]s`:        `%[1]s`,
+		`100%`:         `100%`,
+		`a%b$c`:        `a%b$c`,
+		`a%%{b}`:       `a%{b}`,
+		`a$${b}`:       `a${b}`,
+		`a%b\"c\u0041`: `a%b"cA`,
+	}
+
+	for src, want := range tests {
+		t.Run(src, func(t *testing.T) {
+			config := fmt.Sprintf("a \"first\" \"%s\" \"last\" {\n}\n", src)
+			f, diags := ParseConfig([]byte(config), "", hcl.InitialPos)
+			if diags.HasErrors() {
+				t.Fatalf("unexpected diagnostics: %s", diags)
+			}
+
+			block := f.Body().Blocks()[0]
+			wantLabels := []string{"first", want, "last"}
+			if diff := cmp.Diff(wantLabels, block.Labels()); diff != "" {
+				t.Errorf("wrong labels\n%s", diff)
+			}
+
+			// Writing the labels back must not change their meaning.
+			block.SetLabels(block.Labels())
+			f, diags = ParseConfig(f.Bytes(), "", hcl.InitialPos)
+			if diags.HasErrors() {
+				t.Fatalf("unexpected diagnostics after SetLabels: %s", diags)
+			}
+			if diff := cmp.Diff(wantLabels, f.Body().Blocks()[0].Labels()); diff != "" {
+				t.Errorf("wrong labels after SetLabels\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestBlockSetType_buildTokens(t *testing.T) {
 	tests := []struct {
 		src         string
