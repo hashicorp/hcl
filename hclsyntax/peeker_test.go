@@ -1,4 +1,4 @@
-// Copyright IBM Corp. 2014, 2025
+// Copyright IBM Corp. 2014, 2026
 // SPDX-License-Identifier: MPL-2.0
 
 package hclsyntax
@@ -6,6 +6,8 @@ package hclsyntax
 import (
 	"reflect"
 	"testing"
+
+	"github.com/hashicorp/hcl/v2"
 )
 
 func init() {
@@ -51,7 +53,7 @@ func TestPeeker(t *testing.T) {
 	}
 
 	{
-		peeker := newPeeker(tokens, true)
+		peeker := newPeeker(tokens, true, hcl.Range{})
 
 		wantTypes := []TokenType{
 			TokenIdent,
@@ -88,7 +90,7 @@ func TestPeeker(t *testing.T) {
 	}
 
 	{
-		peeker := newPeeker(tokens, false)
+		peeker := newPeeker(tokens, false, hcl.Range{})
 
 		wantTypes := []TokenType{
 			TokenIdent,
@@ -123,7 +125,7 @@ func TestPeeker(t *testing.T) {
 	}
 
 	{
-		peeker := newPeeker(tokens, false)
+		peeker := newPeeker(tokens, false, hcl.Range{})
 
 		peeker.PushIncludeNewlines(false)
 
@@ -162,5 +164,53 @@ func TestPeeker(t *testing.T) {
 		if !reflect.DeepEqual(gotTypes, wantTypes) {
 			t.Errorf("wrong types\ngot:  %#v\nwant: %#v", gotTypes, wantTypes)
 		}
+	}
+}
+
+func TestPeeker_PrevRangeBeforeRead(t *testing.T) {
+	startRange := hcl.Range{
+		Filename: "main.tf",
+		Start:    hcl.InitialPos,
+		End:      hcl.InitialPos,
+	}
+	tokens := Tokens{
+		{
+			Type:  TokenComment,
+			Bytes: []byte("/* header */"),
+			Range: hcl.Range{
+				Filename: "main.tf",
+				Start:    hcl.Pos{Line: 1, Column: 1, Byte: 0},
+				End:      hcl.Pos{Line: 1, Column: 13, Byte: 12},
+			},
+		},
+		{
+			Type:  TokenNewline,
+			Bytes: []byte("\n"),
+			Range: hcl.Range{
+				Filename: "main.tf",
+				Start:    hcl.Pos{Line: 1, Column: 13, Byte: 12},
+				End:      hcl.Pos{Line: 2, Column: 1, Byte: 13},
+			},
+		},
+		{
+			Type: TokenEOF,
+			Range: hcl.Range{
+				Filename: "main.tf",
+				Start:    hcl.Pos{Line: 2, Column: 1, Byte: 13},
+				End:      hcl.Pos{Line: 2, Column: 1, Byte: 13},
+			},
+		},
+	}
+
+	p := newPeeker(tokens, false, startRange)
+	if got := p.PrevRange(); got != startRange {
+		t.Errorf("wrong PrevRange before first Read\ngot:  %#v\nwant: %#v", got, startRange)
+	}
+
+	// After reading past the skipped comment into the newline token, PrevRange
+	// should return the consumed token's range.
+	readTok := p.Read()
+	if got := p.PrevRange(); got != readTok.Range {
+		t.Errorf("wrong PrevRange after first Read\ngot:  %#v\nwant: %#v", got, readTok.Range)
 	}
 }

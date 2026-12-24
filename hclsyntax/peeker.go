@@ -1,4 +1,4 @@
-// Copyright IBM Corp. 2014, 2025
+// Copyright IBM Corp. 2014, 2026
 // SPDX-License-Identifier: MPL-2.0
 
 package hclsyntax
@@ -24,6 +24,11 @@ type peeker struct {
 	Tokens    Tokens
 	NextIndex int
 
+	// startRange is returned by PrevRange before any token has been consumed
+	// so that skipped leading tokens (such as multiline comments) do not shift
+	// the start of the root body's source range.
+	startRange hcl.Range
+
 	IncludeComments      bool
 	IncludeNewlinesStack []bool
 
@@ -38,9 +43,10 @@ type peekerNewlineStackChange struct {
 	Include bool
 }
 
-func newPeeker(tokens Tokens, includeComments bool) *peeker {
+func newPeeker(tokens Tokens, includeComments bool, startRange hcl.Range) *peeker {
 	return &peeker{
 		Tokens:          tokens,
+		startRange:      startRange,
 		IncludeComments: includeComments,
 
 		IncludeNewlinesStack: []bool{true},
@@ -64,7 +70,7 @@ func (p *peeker) NextRange() hcl.Range {
 
 func (p *peeker) PrevRange() hcl.Range {
 	if p.NextIndex == 0 {
-		return p.NextRange()
+		return p.startRange
 	}
 
 	return p.Tokens[p.NextIndex-1].Range
