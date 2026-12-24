@@ -2120,7 +2120,7 @@ block "valid" {}
 				Attributes: Attributes{},
 				Blocks:     Blocks{},
 				SrcRange: hcl.Range{
-					Start: hcl.Pos{Line: 1, Column: 2, Byte: 1},
+					Start: hcl.Pos{Line: 1, Column: 1, Byte: 0},
 					End:   hcl.Pos{Line: 1, Column: 2, Byte: 1},
 				},
 				EndRange: hcl.Range{
@@ -4325,6 +4325,135 @@ func TestParseConfigDiagnostics(t *testing.T) {
 
 			if diff := cmp.Diff(test.want, diags); diff != "" {
 				t.Errorf("wrong diagnostics\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestParseConfig_leadingCommentsRange(t *testing.T) {
+	tests := []struct {
+		name      string
+		input     string
+		filename  string
+		start     hcl.Pos
+		wantRange hcl.Range
+	}{
+		{
+			name: "multiline comment header",
+			input: `/********************************
+ Some comment
+********************************/
+
+data "google_project" "project" {
+  project_id = var.project_id
+}
+`,
+			filename: "main.tf",
+			start:    hcl.InitialPos,
+			wantRange: hcl.Range{
+				Filename: "main.tf",
+				Start:    hcl.Pos{Line: 1, Column: 1, Byte: 0},
+				End:      hcl.Pos{Line: 8, Column: 1, Byte: 149},
+			},
+		},
+		{
+			name:     "empty multiline comment then block",
+			input:    "/**/\ntarget{}",
+			filename: "test.hcl",
+			start:    hcl.InitialPos,
+			wantRange: hcl.Range{
+				Filename: "test.hcl",
+				Start:    hcl.Pos{Line: 1, Column: 1, Byte: 0},
+				End:      hcl.Pos{Line: 2, Column: 9, Byte: 13},
+			},
+		},
+		{
+			name:     "hash comment then block",
+			input:    "#\ntarget{}",
+			filename: "test.hcl",
+			start:    hcl.InitialPos,
+			wantRange: hcl.Range{
+				Filename: "test.hcl",
+				Start:    hcl.Pos{Line: 1, Column: 1, Byte: 0},
+				End:      hcl.Pos{Line: 2, Column: 9, Byte: 10},
+			},
+		},
+		{
+			name:     "slash comment then block",
+			input:    "//\ntarget{}",
+			filename: "test.hcl",
+			start:    hcl.InitialPos,
+			wantRange: hcl.Range{
+				Filename: "test.hcl",
+				Start:    hcl.Pos{Line: 1, Column: 1, Byte: 0},
+				End:      hcl.Pos{Line: 2, Column: 9, Byte: 11},
+			},
+		},
+		{
+			name:     "leading newline then multiline comment",
+			input:    "\n/**/\ntarget{}",
+			filename: "test.hcl",
+			start:    hcl.InitialPos,
+			wantRange: hcl.Range{
+				Filename: "test.hcl",
+				Start:    hcl.Pos{Line: 1, Column: 1, Byte: 0},
+				End:      hcl.Pos{Line: 3, Column: 9, Byte: 14},
+			},
+		},
+		{
+			name:     "multiline comment only",
+			input:    "/* comment */",
+			filename: "test.hcl",
+			start:    hcl.InitialPos,
+			wantRange: hcl.Range{
+				Filename: "test.hcl",
+				Start:    hcl.Pos{Line: 1, Column: 1, Byte: 0},
+				End:      hcl.Pos{Line: 1, Column: 14, Byte: 13},
+			},
+		},
+		{
+			name:     "leading spaces before multiline comment",
+			input:    "  /* comment */\ntarget{}",
+			filename: "test.hcl",
+			start:    hcl.InitialPos,
+			wantRange: hcl.Range{
+				Filename: "test.hcl",
+				Start:    hcl.Pos{Line: 1, Column: 1, Byte: 0},
+				End:      hcl.Pos{Line: 2, Column: 9, Byte: 24},
+			},
+		},
+		{
+			name:     "custom start pos with leading multiline comment",
+			input:    "/* comment */\na = 1",
+			filename: "slice.hcl",
+			start:    hcl.Pos{Line: 10, Column: 5, Byte: 100},
+			wantRange: hcl.Range{
+				Filename: "slice.hcl",
+				Start:    hcl.Pos{Line: 10, Column: 5, Byte: 100},
+				End:      hcl.Pos{Line: 11, Column: 6, Byte: 119},
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			file, diags := ParseConfig([]byte(test.input), test.filename, test.start)
+			if diags.HasErrors() {
+				t.Fatalf("unexpected diagnostics: %s", diags.Error())
+			}
+
+			body, ok := file.Body.(*Body)
+			if !ok {
+				t.Fatalf("expected *Body, got %T", file.Body)
+			}
+
+			gotRange := body.Range()
+			if diff := cmp.Diff(test.wantRange, gotRange); diff != "" {
+				t.Errorf("wrong body SrcRange (-want +got):\n%s", diff)
+			}
+
+			if !gotRange.ContainsPos(test.start) {
+				t.Errorf("expected body range %s to contain start pos %#v", gotRange, test.start)
 			}
 		})
 	}
