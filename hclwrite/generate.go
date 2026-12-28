@@ -208,11 +208,37 @@ func appendTokensForValue(val cty.Value, toks Tokens) Tokens {
 
 	case val.Type() == cty.Number:
 		bf := val.AsBigFloat()
-		srcStr := bf.Text('f', -1)
-		toks = append(toks, &Token{
-			Type:  hclsyntax.TokenNumberLit,
-			Bytes: []byte(srcStr),
-		})
+		if bf.IsInf() {
+			// HCL has no literal syntax for infinity, but cty evaluates
+			// division by zero to +/-Infinity, so emit that expression
+			// to produce source that round-trips to the same value.
+			if bf.Signbit() {
+				toks = append(toks, &Token{
+					Type:  hclsyntax.TokenMinus,
+					Bytes: []byte{'-'},
+				})
+			}
+			toks = append(toks,
+				&Token{
+					Type:  hclsyntax.TokenNumberLit,
+					Bytes: []byte{'1'},
+				},
+				&Token{
+					Type:  hclsyntax.TokenSlash,
+					Bytes: []byte{'/'},
+				},
+				&Token{
+					Type:  hclsyntax.TokenNumberLit,
+					Bytes: []byte{'0'},
+				},
+			)
+		} else {
+			srcStr := bf.Text('f', -1)
+			toks = append(toks, &Token{
+				Type:  hclsyntax.TokenNumberLit,
+				Bytes: []byte(srcStr),
+			})
+		}
 
 	case val.Type() == cty.String:
 		// TODO: If it's a multi-line string ending in a newline, format

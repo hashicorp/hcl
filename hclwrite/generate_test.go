@@ -505,6 +505,51 @@ func TestTokensForValue(t *testing.T) {
 	}
 }
 
+func TestTokensForValueInfinity(t *testing.T) {
+	tests := []struct {
+		Name string
+		Val  cty.Value
+		Want string
+	}{
+		{
+			"positive infinity",
+			cty.PositiveInfinity,
+			`1 / 0`,
+		},
+		{
+			"negative infinity",
+			cty.NegativeInfinity,
+			`-1 / 0`,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.Name, func(t *testing.T) {
+			src := TokensForValue(test.Val).Bytes()
+			if got := string(src); got != test.Want {
+				t.Fatalf("wrong source\ngot:  %s\nwant: %s", got, test.Want)
+			}
+
+			expr, diags := hclsyntax.ParseExpression(src, "test.hcl", hcl.Pos{Line: 1, Column: 1})
+			if diags.HasErrors() {
+				t.Fatalf("generated source does not parse: %s", diags.Error())
+			}
+			got, valDiags := expr.Value(nil)
+			if valDiags.HasErrors() {
+				t.Fatalf("generated source does not evaluate: %s", valDiags.Error())
+			}
+			if got.Type() != cty.Number {
+				t.Fatalf("wrong result type %s", got.Type().FriendlyName())
+			}
+			gotNum := got.AsBigFloat()
+			wantNum := test.Val.AsBigFloat()
+			if !gotNum.IsInf() || gotNum.Signbit() != wantNum.Signbit() {
+				t.Fatalf("wrong evaluated value %s", gotNum.Text('g', -1))
+			}
+		})
+	}
+}
+
 func TestTokensForTraversal(t *testing.T) {
 	tests := []struct {
 		Val  hcl.Traversal
