@@ -2174,6 +2174,27 @@ cat {
 	}
 }
 
+func TestBodyRemoveNewlineBeforeFirstBlock(t *testing.T) {
+	// Regression test: the unstructured tokens before the first block are
+	// the first node in the body, so replacing them must keep the rest of
+	// the file reachable.
+	src := "# header\n\ncat {\n}\n"
+	f, diags := ParseConfig([]byte(src), "", hcl.InitialPos)
+	if diags.HasErrors() {
+		t.Fatalf("unexpected diagnostics: %s", diags.Error())
+	}
+
+	block := f.Body().FirstMatchingBlock("cat", nil)
+	if !f.Body().RemoveNewlineBeforeBlock(block) {
+		t.Errorf("expected RemoveNewlineBeforeBlock to return true")
+	}
+
+	want := "# header\ncat {\n}\n"
+	if got := string(f.Bytes()); got != want {
+		t.Errorf("wrong result\ngot:  %q\nwant: %q", got, want)
+	}
+}
+
 // testFn is a convenience function that wraps a function call that returns a
 // value and diagnostics.
 //

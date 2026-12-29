@@ -90,9 +90,13 @@ func (n *node) ReplaceWith(c nodeContent) *node {
 	nn.setList(list)
 	if before != nil {
 		before.after = nn
+	} else {
+		list.first = nn
 	}
 	if after != nil {
 		after.before = nn
+	} else {
+		list.last = nn
 	}
 	return nn
 }
