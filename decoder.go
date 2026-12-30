@@ -118,14 +118,17 @@ func decodeTokenString(t token.Token) (string, error) {
 
 // validateStringKeys unquotes every STRING key in items so that later
 // key lookups, including list filtering, cannot panic on malformed input.
-func validateStringKeys(items []*ast.ObjectItem) error {
+func validateStringKeys(name string, items []*ast.ObjectItem) error {
 	for _, item := range items {
 		for _, key := range item.Keys {
 			if key.Token.Type != token.STRING {
 				continue
 			}
 			if _, err := decodeTokenString(key.Token); err != nil {
-				return &parser.PosError{Pos: key.Token.Pos, Err: err}
+				return &parser.PosError{
+					Pos: key.Token.Pos,
+					Err: fmt.Errorf("%s: %s", name, err),
+				}
 			}
 		}
 	}
@@ -389,7 +392,7 @@ func (d *decoder) decodeMap(name string, node ast.Node, result reflect.Value) er
 			Err: fmt.Errorf("%s: not an object type for map (%T)", name, node),
 		}
 	}
-	if err := validateStringKeys(n.Items); err != nil {
+	if err := validateStringKeys(name, n.Items); err != nil {
 		return err
 	}
 
@@ -435,7 +438,10 @@ func (d *decoder) decodeMap(name string, node ast.Node, result reflect.Value) er
 		// Get the key we're dealing with, which is the first item
 		keyStr, err := decodeTokenString(item.Keys[0].Token)
 		if err != nil {
-			return &parser.PosError{Pos: item.Keys[0].Token.Pos, Err: err}
+			return &parser.PosError{
+				Pos: item.Keys[0].Token.Pos,
+				Err: fmt.Errorf("%s: %s", name, err),
+			}
 		}
 
 		// If we've already processed this key, then ignore it
@@ -663,7 +669,7 @@ func (d *decoder) decodeStruct(name string, node ast.Node, result reflect.Value)
 			Err: fmt.Errorf("%s: not an object type for struct (%T)", name, node),
 		}
 	}
-	if err := validateStringKeys(list.Items); err != nil {
+	if err := validateStringKeys(name, list.Items); err != nil {
 		return err
 	}
 
@@ -774,7 +780,7 @@ func (d *decoder) decodeStruct(name string, node ast.Node, result reflect.Value)
 				decodedFieldsVal = append(decodedFieldsVal, fieldValue)
 				continue
 			case "key":
-				if item == nil {
+				if item == nil || len(item.Keys) == 0 {
 					return &parser.PosError{
 						Pos: node.Pos(),
 						Err: fmt.Errorf("%s: %s asked for 'key', impossible",

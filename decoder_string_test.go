@@ -110,3 +110,59 @@ func TestDecodeValidStringEscapes(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeMalformedStringKeyUnused(t *testing.T) {
+	var empty struct{}
+	decodeExpectError(t, "\"\\400\" = 1\n", &empty)
+	decodeExpectError(t, `{"\400":1}`, &empty)
+
+	var values map[string]struct{}
+	decodeExpectError(t, "t\"\\400n\"{}\n", &values)
+
+	var withField struct {
+		A int `hcl:"a"`
+	}
+	decodeExpectError(t, "a = 1\n\"\\400\" = 2\n", &withField)
+	decodeExpectError(t, `{"a":1,"\400":2}`, &withField)
+}
+
+func TestDecodeKeyTagWithoutKeys(t *testing.T) {
+	type keyed struct {
+		Key string `hcl:",key"`
+		Val string `hcl:"val"`
+	}
+
+	cases := []struct {
+		name  string
+		input string
+	}{
+		{"native duplicate object and scalar", "foo \"bar\" {}\nfoo = 1\n"},
+		{"native duplicate object and malformed scalar", "foo \"bar\" {}\nfoo = \"\\400\"\n"},
+		{"json duplicate object and scalar", `{"foo":{"bar":{}},"foo":1}`},
+		{"json duplicate object and malformed scalar", `{"foo":{"bar":{}},"foo":"\400"}`},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out map[string][]keyed
+			decodeExpectError(t, tc.input, &out)
+		})
+	}
+}
+
+func TestDecodeObjectMalformedStringToken(t *testing.T) {
+	file, err := Parse(`{"a":"\400"}`)
+	if err != nil {
+		t.Fatalf("Parse returned an unexpected error: %v", err)
+	}
+
+	var out interface{}
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("DecodeObject panicked: %v", r)
+		}
+	}()
+	if err := DecodeObject(&out, file); err == nil {
+		t.Error("DecodeObject succeeded, want an error")
+	}
+}

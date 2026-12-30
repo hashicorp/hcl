@@ -110,7 +110,10 @@ func (s *Scanner) next() rune {
 // unread unreads the previous read Rune and updates the source position
 func (s *Scanner) unread() {
 	if err := s.buf.UnreadRune(); err != nil {
-		panic(err) // this is user fault, we should catch it
+		// The previous read failed, usually because it reached EOF. There is
+		// nothing to put back, so report a scanner error instead of panicking.
+		s.err("unexpected end of input")
+		return
 	}
 	s.srcPos = s.prevPos // put back last position
 }
