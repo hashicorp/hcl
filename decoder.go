@@ -10,6 +10,7 @@ import (
 
 	"github.com/hashicorp/hcl/hcl/ast"
 	"github.com/hashicorp/hcl/hcl/parser"
+	hclstrconv "github.com/hashicorp/hcl/hcl/strconv"
 	"github.com/hashicorp/hcl/hcl/token"
 )
 
@@ -85,6 +86,50 @@ func DecodeObject(out interface{}, n ast.Node) error {
 
 type decoder struct {
 	stack []reflect.Kind
+}
+
+// decodeTokenString returns the string value of a token used as an object key
+// or a string value. It returns an error instead of panicking when a STRING
+// token cannot be unquoted, which can happen for malformed escape sequences.
+func decodeTokenString(t token.Token) (string, error) {
+	switch t.Type {
+	case token.STRING:
+		// This case occurs if json null is used.
+		if t.Text == "" {
+			return "", nil
+		}
+
+		unquote := hclstrconv.Unquote
+		if t.JSON {
+			unquote = strconv.Unquote
+		}
+
+		v, err := unquote(t.Text)
+		if err != nil {
+			return "", fmt.Errorf("unquote %s err: %s", t.Text, err)
+		}
+		return v, nil
+	case token.IDENT:
+		return t.Text, nil
+	default:
+		return "", fmt.Errorf("token %s is not a string", t.Type)
+	}
+}
+
+// validateStringKeys unquotes every STRING key in items so that later
+// key lookups, including list filtering, cannot panic on malformed input.
+func validateStringKeys(items []*ast.ObjectItem) error {
+	for _, item := range items {
+		for _, key := range item.Keys {
+			if key.Token.Type != token.STRING {
+				continue
+			}
+			if _, err := decodeTokenString(key.Token); err != nil {
+				return &parser.PosError{Pos: key.Token.Pos, Err: err}
+			}
+		}
+	}
+	return nil
 }
 
 func (d *decoder) decode(name string, node ast.Node, result reflect.Value) error {
@@ -194,7 +239,15 @@ func (d *decoder) decodeInt(name string, node ast.Node, result reflect.Value) er
 			}
 			return nil
 		case token.STRING:
-			v, err := strconv.ParseInt(n.Token.Value().(string), 0, 0)
+			s, err := decodeTokenString(n.Token)
+			if err != nil {
+				return &parser.PosError{
+					Pos: node.Pos(),
+					Err: fmt.Errorf("%s: %s", name, err),
+				}
+			}
+
+			v, err := strconv.ParseInt(s, 0, 0)
 			if err != nil {
 				return err
 			}
@@ -336,6 +389,9 @@ func (d *decoder) decodeMap(name string, node ast.Node, result reflect.Value) er
 			Err: fmt.Errorf("%s: not an object type for map (%T)", name, node),
 		}
 	}
+	if err := validateStringKeys(n.Items); err != nil {
+		return err
+	}
 
 	// If we have an interface, then we can address the interface,
 	// but not the slice itself, so get the element but set the interface
@@ -377,7 +433,10 @@ func (d *decoder) decodeMap(name string, node ast.Node, result reflect.Value) er
 		}
 
 		// Get the key we're dealing with, which is the first item
-		keyStr := item.Keys[0].Token.Value().(string)
+		keyStr, err := decodeTokenString(item.Keys[0].Token)
+		if err != nil {
+			return &parser.PosError{Pos: item.Keys[0].Token.Pos, Err: err}
+		}
 
 		// If we've already processed this key, then ignore it
 		if _, ok := done[keyStr]; ok {
@@ -556,6 +615,17 @@ func (d *decoder) decodeString(name string, node ast.Node, result reflect.Value)
 			result.Set(reflect.ValueOf(n.Token.Text).Convert(result.Type()))
 			return nil
 		case token.STRING, token.HEREDOC:
+			if n.Token.Type == token.STRING {
+				v, err := decodeTokenString(n.Token)
+				if err != nil {
+					return &parser.PosError{
+						Pos: node.Pos(),
+						Err: fmt.Errorf("%s: %s", name, err),
+					}
+				}
+				result.Set(reflect.ValueOf(v).Convert(result.Type()))
+				return nil
+			}
 			result.Set(reflect.ValueOf(n.Token.Value()).Convert(result.Type()))
 			return nil
 		}
@@ -592,6 +662,9 @@ func (d *decoder) decodeStruct(name string, node ast.Node, result reflect.Value)
 			Pos: node.Pos(),
 			Err: fmt.Errorf("%s: not an object type for struct (%T)", name, node),
 		}
+	}
+	if err := validateStringKeys(list.Items); err != nil {
+		return err
 	}
 
 	// This slice will keep track of all the structs we'll be decoding.
@@ -668,7 +741,10 @@ func (d *decoder) decodeStruct(name string, node ast.Node, result reflect.Value)
 			// This isn't an unused node key, so we want to skip it
 			isNestedJSON := i > 0 && len(item.Keys) > 1
 			if !isNestedJSON && (k.Token.JSON || k.Token.Type == token.IDENT) {
-				fn := k.Token.Value().(string)
+				fn, err := decodeTokenString(k.Token)
+				if err != nil {
+					return &parser.PosError{Pos: k.Token.Pos, Err: err}
+				}
 				sl := unusedNodeKeys[fn]
 				unusedNodeKeys[fn] = append(sl, k.Token.Pos)
 			}
@@ -706,7 +782,11 @@ func (d *decoder) decodeStruct(name string, node ast.Node, result reflect.Value)
 					}
 				}
 
-				fieldValue.SetString(item.Keys[0].Token.Value().(string))
+				key, err := decodeTokenString(item.Keys[0].Token)
+				if err != nil {
+					return &parser.PosError{Pos: item.Keys[0].Token.Pos, Err: err}
+				}
+				fieldValue.SetString(key)
 				continue
 			case "unusedKeyPositions":
 				unusedKeysVal = append(unusedKeysVal, fieldValue)

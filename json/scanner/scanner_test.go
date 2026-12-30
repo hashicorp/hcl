@@ -351,6 +351,35 @@ func testTokenList(t *testing.T, tokenList []tokenPair) {
 	}
 }
 
+func TestEscapeAtEOF(t *testing.T) {
+	inputs := []string{
+		`{"\x`,
+		`{"\0`,
+		`{"a":"\0`,
+		`{"\u`,
+		`{"\U0001234`,
+		`{"a":"\x4`,
+	}
+
+	for _, src := range inputs {
+		s := New([]byte(src))
+		s.Error = func(token.Pos, string) {}
+		reachedEOF := false
+		for i := 0; i < len(src)+2; i++ {
+			if s.Scan().Type == token.EOF {
+				reachedEOF = true
+				break
+			}
+		}
+		if !reachedEOF {
+			t.Errorf("Scan(%q) did not reach EOF", src)
+		}
+		if s.ErrorCount == 0 {
+			t.Errorf("Scan(%q) reported no errors", src)
+		}
+	}
+}
+
 func countNewlines(s string) int {
 	n := 0
 	for _, ch := range s {
