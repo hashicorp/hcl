@@ -468,3 +468,37 @@ func visRangeOffsets(rng Range) string {
 	}
 	return buf.String()
 }
+
+func TestRangeOverlaps(t *testing.T) {
+	tests := []struct {
+		name string
+		a, b Range
+		want bool
+	}{
+		{
+			name: "adjacent A before B",
+			a:    Range{Start: Pos{Byte: 0, Line: 1, Column: 1}, End: Pos{Byte: 2, Line: 1, Column: 3}},
+			b:    Range{Start: Pos{Byte: 2, Line: 1, Column: 3}, End: Pos{Byte: 4, Line: 1, Column: 5}},
+			want: false,
+		},
+		{
+			name: "adjacent B before A",
+			a:    Range{Start: Pos{Byte: 2, Line: 1, Column: 3}, End: Pos{Byte: 4, Line: 1, Column: 5}},
+			b:    Range{Start: Pos{Byte: 0, Line: 1, Column: 1}, End: Pos{Byte: 2, Line: 1, Column: 3}},
+			want: false,
+		},
+		{
+			name: "overlapping by one byte",
+			a:    Range{Start: Pos{Byte: 0, Line: 1, Column: 1}, End: Pos{Byte: 3, Line: 1, Column: 4}},
+			b:    Range{Start: Pos{Byte: 2, Line: 1, Column: 3}, End: Pos{Byte: 4, Line: 1, Column: 5}},
+			want: true,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := test.a.Overlaps(test.b); got != test.want {
+				t.Errorf("got %t, want %t", got, test.want)
+			}
+		})
+	}
+}
