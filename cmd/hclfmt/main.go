@@ -115,6 +115,7 @@ func processFile(fn string, in *os.File) error {
 		if err != nil {
 			return fmt.Errorf("failed to open %s: %s", fn, err)
 		}
+		defer in.Close()
 	}
 
 	inSrc, err := io.ReadAll(in)
